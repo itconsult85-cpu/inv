@@ -81,18 +81,23 @@ $fscmDuePeriod = $fscm_due_period ?? [
     'end_date' => date('Y-m-d', strtotime('+2 months last day of this month')),
     'label' => date('M Y') . ' - ' . date('M Y', strtotime('+2 months')),
 ];
+$monthlyChart = $fscmSummary['monthly_chart'] ?? [];
 $fscmDueChartData = [
     'labels' => array_map(
-        static fn(array $due): string => date('d-m-Y', strtotime((string) ($due['due_date'] ?? ''))),
-        $fscmSummary['due_dates'] ?? []
+        static fn(array $m): string => (string) ($m['label'] ?? $m['month'] ?? ''),
+        $monthlyChart
     ),
-    'values' => array_map(
-        static fn(array $due): float => (float) ($due['chart_amount'] ?? $due['amount'] ?? 0),
-        $fscmSummary['due_dates'] ?? []
+    'keluar' => array_map(
+        static fn(array $m): float => (float) ($m['tagihan_keluar'] ?? 0),
+        $monthlyChart
+    ),
+    'masuk' => array_map(
+        static fn(array $m): float => (float) ($m['tagihan_masuk'] ?? 0),
+        $monthlyChart
     ),
     'months' => array_map(
-        static fn(array $due): string => (string) ($due['month'] ?? substr((string) ($due['due_date'] ?? ''), 0, 7)),
-        $fscmSummary['due_dates'] ?? []
+        static fn(array $m): string => (string) ($m['month'] ?? ''),
+        $monthlyChart
     ),
 ];
 ?>
@@ -556,9 +561,32 @@ $fscmDueChartData = [
         width: 100%;
     }
 
+    .fscm-due-panels > .payroll-style-card {
+        min-width: 0;
+    }
+
+    .fscm-due-chart-card .payroll-style-header {
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: .75rem;
+    }
+
+    .fscm-due-chart-card .payroll-style-header > div:first-child {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .fscm-due-chart-card .payroll-style-note {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .fscm-due-month-form {
         align-items: center;
         display: flex;
+        flex-shrink: 0;
         gap: .4rem;
     }
 
@@ -573,6 +601,7 @@ $fscmDueChartData = [
         border-radius: 7px;
         color: #475569;
         font-size: .78rem;
+        max-width: 145px;
         padding: .2rem .35rem;
     }
 
@@ -581,8 +610,10 @@ $fscmDueChartData = [
         border: 0;
         border-radius: 7px;
         color: #fff;
+        cursor: pointer;
+        flex-shrink: 0;
         font-size: .78rem;
-        padding: .25rem .5rem;
+        padding: .28rem .55rem;
     }
 
     .fscm-month-legend {
@@ -869,10 +900,157 @@ $fscmDueChartData = [
                         <canvas id="fscm-due-chart"></canvas>
                         <div id="fscm-due-chart-empty" class="fscm-due-chart-empty">Belum ada data tagihan FSCM.</div>
                     </div>
-                    <div id="fscm-month-legend" class="fscm-month-legend"></div>
                 </div>
             </section>
         </div>
+
+        <?php
+        $tagihanBermasalah = $fscmSummary['tagihan_bermasalah'] ?? [];
+        $totalNilaiBermasalah = array_sum(array_map(
+            static fn(array $tb): float => ($tb['btb_status'] ?? 'belum_keluar') === 'bermasalah' ? (float) ($tb['total_nilai'] ?? 0) : 0.0,
+            $tagihanBermasalah
+        ));
+        $tagihanKeluar = $fscmSummary['tagihan_keluar'] ?? [];
+        $tagihanMasuk = $fscmSummary['tagihan_masuk'] ?? [];
+        ?>
+
+        <div class="fscm-due-panels mt-3">
+            <section class="payroll-style-card">
+                <div class="payroll-style-header">
+                    <div>
+                        <h3 class="payroll-style-title">Status BTB &amp; Tagihan Bermasalah</h3>
+                        <span class="payroll-style-note">Status BTB pengiriman (Bermasalah, Belum Keluar, Completed)</span>
+                    </div>
+                    <span class="badge badge-danger">Bermasalah: Rp <?= number_format((float) $totalNilaiBermasalah, 0, ',', '.') ?></span>
+                </div>
+                <div class="payroll-style-body">
+                    <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                        <table class="table table-sm table-bordered fscm-due-table">
+                            <thead>
+                                <tr>
+                                    <th>No Surat Jalan</th>
+                                    <th>No BTB</th>
+                                    <th class="text-center">Status BTB</th>
+                                    <th>Keterangan</th>
+                                    <th class="text-right">Total Nilai</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($tagihanBermasalah)) : ?>
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted">Belum ada data BTB pengiriman.</td>
+                                    </tr>
+                                <?php else : ?>
+                                    <?php foreach ($tagihanBermasalah as $tb) : ?>
+                                        <?php
+                                        $btbSt = $tb['btb_status'] ?? 'belum_keluar';
+                                        $btbBadge = $btbSt === 'completed'
+                                            ? '<span class="badge badge-success">Completed</span>'
+                                            : ($btbSt === 'bermasalah'
+                                                ? '<span class="badge badge-danger">Bermasalah</span>'
+                                                : '<span class="badge badge-warning">Belum Keluar</span>');
+                                        ?>
+                                        <tr>
+                                            <td class="text-nowrap"><?= esc($tb['no_do']) ?></td>
+                                            <td class="text-nowrap"><?= esc($tb['no_btb'] ?: '-') ?></td>
+                                            <td class="text-center text-nowrap"><?= $btbBadge ?></td>
+                                            <td><?= esc($tb['catatan'] ?: '-') ?></td>
+                                            <td class="text-right font-weight-bold text-nowrap <?= $btbSt === 'bermasalah' ? 'text-danger' : '' ?>">Rp <?= number_format((float) $tb['total_nilai'], 0, ',', '.') ?></td>
+                                        </tr>
+                                    <?php endforeach ?>
+                                <?php endif ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <section class="payroll-style-card">
+                <div class="payroll-style-header">
+                    <div>
+                        <h3 class="payroll-style-title">Tagihan Masuk (Sudah Due Date)</h3>
+                        <span class="payroll-style-note">Invoice In aktif yang sudah jatuh tempo</span>
+                    </div>
+                    <span class="badge badge-warning"><?= count($tagihanMasuk) ?> Invoice</span>
+                </div>
+                <div class="payroll-style-body">
+                    <div class="table-responsive" style="max-height: 280px; overflow-y: auto;">
+                        <table class="table table-sm table-bordered fscm-due-table">
+                            <thead>
+                                <tr>
+                                    <th>Due Date</th>
+                                    <th>No Invoice</th>
+                                    <th>Supplier</th>
+                                    <th class="text-right">Total</th>
+                                    <th class="text-right">Sisa</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php if (empty($tagihanMasuk)) : ?>
+                                    <tr>
+                                        <td colspan="5" class="text-center text-muted">Tidak ada tagihan masuk yang sudah due date.</td>
+                                    </tr>
+                                <?php else : ?>
+                                    <?php foreach ($tagihanMasuk as $tm) : ?>
+                                        <tr>
+                                            <td><?= date('d-m-Y', strtotime($tm['due_date'])) ?></td>
+                                            <td><?= esc($tm['invoice_no']) ?></td>
+                                            <td><?= esc($tm['supplier_name']) ?></td>
+                                            <td class="text-right">Rp <?= number_format((float) $tm['grand_total'], 0, ',', '.') ?></td>
+                                            <td class="text-right font-weight-bold">Rp <?= number_format((float) $tm['remaining'], 0, ',', '.') ?></td>
+                                        </tr>
+                                    <?php endforeach ?>
+                                <?php endif ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <section class="payroll-style-card mt-3" style="grid-column: 1 / -1;">
+            <div class="payroll-style-header">
+                <div>
+                    <h3 class="payroll-style-title">Detail Tagihan Keluar (Invoice &amp; Surat Jalan FSCM)</h3>
+                    <span class="payroll-style-note">Daftar invoice keluar beserta surat jalan terkait</span>
+                </div>
+                <span class="badge badge-info"><?= count($tagihanKeluar) ?> Invoice</span>
+            </div>
+            <div class="payroll-style-body">
+                <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+                    <table class="table table-sm table-bordered fscm-due-table">
+                        <thead>
+                            <tr>
+                                <th class="text-nowrap">Due Date</th>
+                                <th class="text-nowrap">No Invoice</th>
+                                <th>Surat Jalan</th>
+                                <th class="text-nowrap">Pelanggan</th>
+                                <th class="text-right text-nowrap">Total</th>
+                                <th class="text-right text-nowrap">Sisa</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fscmTagihanKeluarBody">
+                            <?php if (empty($tagihanKeluar)) : ?>
+                                <tr>
+                                    <td colspan="6" class="text-center text-muted">Tidak ada invoice keluar FSCM pada periode ini.</td>
+                                </tr>
+                            <?php else : ?>
+                                <?php foreach ($tagihanKeluar as $tk) : ?>
+                                    <tr>
+                                        <td class="text-nowrap"><?= date('d-m-Y', strtotime($tk['due_date'])) ?></td>
+                                        <td class="text-nowrap"><?= esc($tk['invoice_no']) ?></td>
+                                        <td><?= esc($tk['surat_jalan'] ?: '-') ?></td>
+                                        <td class="text-nowrap"><?= esc($tk['customer_name']) ?></td>
+                                        <td class="text-right text-nowrap">Rp <?= number_format((float) $tk['grand_total'], 0, ',', '.') ?></td>
+                                        <td class="text-right font-weight-bold text-nowrap">Rp <?= number_format((float) $tk['remaining'], 0, ',', '.') ?></td>
+                                    </tr>
+                                <?php endforeach ?>
+                            <?php endif ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
     </section>
 
     <section class="payroll-style-card po-running-panel is-hidden" id="po-in-berjalan-list" aria-hidden="true">
@@ -1153,32 +1331,43 @@ $fscmDueChartData = [
         }).join('');
     }
 
+    let fscmDueChartInstance = null;
     if (fscmDueChartCanvas && fscmDueChartEmpty) {
         const hasFscmDueData = Array.isArray(fscmDueChartData.labels) && fscmDueChartData.labels.length > 0;
         fscmDueChartCanvas.style.display = hasFscmDueData ? 'block' : 'none';
         fscmDueChartEmpty.style.display = hasFscmDueData ? 'none' : 'flex';
 
         if (hasFscmDueData) {
-            new Chart(fscmDueChartCanvas, {
+            fscmDueChartInstance = new Chart(fscmDueChartCanvas, {
                 type: 'line',
                 data: {
                     labels: fscmDueChartData.labels,
                     datasets: [{
-                        label: 'Total Tagihan',
-                        data: fscmDueChartData.values,
+                        label: 'Tagihan Keluar',
+                        data: fscmDueChartData.keluar || [],
                         backgroundColor: 'rgba(20, 122, 145, .12)',
                         borderColor: '#147a91',
                         borderWidth: 3,
-                        fill: true,
+                        fill: false,
                         tension: .35,
-                        pointBackgroundColor: fscmBarColors,
+                        pointBackgroundColor: '#147a91',
                         pointBorderColor: '#fff',
                         pointBorderWidth: 2,
                         pointRadius: 5,
                         pointHoverRadius: 7,
-                        segment: {
-                            borderColor: context => fscmBarColors[context.p0DataIndex] || '#147a91',
-                        },
+                    }, {
+                        label: 'Tagihan Masuk',
+                        data: fscmDueChartData.masuk || [],
+                        backgroundColor: 'rgba(224, 138, 46, .12)',
+                        borderColor: '#e08a2e',
+                        borderWidth: 3,
+                        fill: false,
+                        tension: .35,
+                        pointBackgroundColor: '#e08a2e',
+                        pointBorderColor: '#fff',
+                        pointBorderWidth: 2,
+                        pointRadius: 5,
+                        pointHoverRadius: 7,
                     }],
                 },
                 options: {
@@ -1186,7 +1375,8 @@ $fscmDueChartData = [
                     responsive: true,
                     plugins: {
                         legend: {
-                            display: false
+                            display: true,
+                            position: 'top'
                         },
                         tooltip: {
                             callbacks: {
@@ -1213,6 +1403,64 @@ $fscmDueChartData = [
                 },
             });
         }
+    }
+
+    const fscmMonthForm = document.querySelector('.fscm-due-month-form');
+    if (fscmMonthForm) {
+        fscmMonthForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const params = new URLSearchParams(new FormData(fscmMonthForm));
+            const submitBtn = fscmMonthForm.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            fetch('<?= site_url('dashboard/fscmSummaryJson') ?>?' + params.toString(), {
+                headers: { 'X-Requested-With': 'XMLHttpRequest' }
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (!data || !data.fscm_summary) return;
+                const s = data.fscm_summary;
+                const mc = s.monthly_chart || [];
+
+                if (fscmDueChartInstance) {
+                    fscmDueChartInstance.data.labels = mc.map(m => m.label || m.month || '');
+                    fscmDueChartInstance.data.datasets[0].data = mc.map(m => Number(m.tagihan_keluar || 0));
+                    fscmDueChartInstance.data.datasets[1].data = mc.map(m => Number(m.tagihan_masuk || 0));
+                    fscmDueChartInstance.update();
+                }
+
+                const fmtRp = v => 'Rp ' + Math.round(Number(v || 0)).toLocaleString('id-ID');
+                const fmtDate = d => {
+                    if (!d) return '-';
+                    const p = d.split('-');
+                    return p.length === 3 ? `${p[2]}-${p[1]}-${p[0]}` : d;
+                };
+                const esc = str => String(str ?? '').replace(/[&<>"']/g, c => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+                }[c]));
+
+                const keluarBody = document.getElementById('fscmTagihanKeluarBody');
+                if (keluarBody) {
+                    const list = s.tagihan_keluar || [];
+                    keluarBody.innerHTML = list.length === 0
+                        ? '<tr><td colspan="6" class="text-center text-muted">Tidak ada invoice keluar FSCM pada periode ini.</td></tr>'
+                        : list.map(tk => `<tr>
+                            <td class="text-nowrap">${fmtDate(tk.due_date)}</td>
+                            <td class="text-nowrap">${esc(tk.invoice_no)}</td>
+                            <td>${esc(tk.surat_jalan || '-')}</td>
+                            <td class="text-nowrap">${esc(tk.customer_name)}</td>
+                            <td class="text-right text-nowrap">${fmtRp(tk.grand_total)}</td>
+                            <td class="text-right font-weight-bold text-nowrap">${fmtRp(tk.remaining)}</td>
+                        </tr>`).join('');
+                    const keluarCard = keluarBody.closest('.payroll-style-card');
+                    const badge = keluarCard ? keluarCard.querySelector('.badge-info') : null;
+                    if (badge) badge.textContent = list.length + ' Invoice';
+                }
+            })
+            .finally(() => {
+                if (submitBtn) submitBtn.disabled = false;
+            });
+        });
     }
 
     function showDashboardEmptyState(chartData, canvasId, emptyId) {

@@ -102,6 +102,32 @@ class PermintaanBarangKirim extends BaseController
         }
     }
 
+    public function totalBiayaKirim()
+    {
+        if (!$this->request->isAJAX()) {
+            return $this->response->setStatusCode(404);
+        }
+
+        $tglawal = trim((string) $this->request->getPost('tglawal'));
+        $tglakhir = trim((string) $this->request->getPost('tglakhir'));
+
+        $db = \Config\Database::connect();
+        $builder = $db->table('permintaanbarangkirim p')
+            ->select('COUNT(*) AS total_pengiriman, COALESCE(SUM(p.nominal), 0) AS total_biaya');
+
+        if ($tglawal !== '' && $tglakhir !== '') {
+            $builder->where('p.tglfaktur >=', $tglawal)
+                ->where('p.tglfaktur <=', $tglakhir);
+        }
+
+        $row = $builder->get()->getRowArray();
+
+        return $this->response->setJSON([
+            'total_pengiriman' => (int) ($row['total_pengiriman'] ?? 0),
+            'total_biaya' => (float) ($row['total_biaya'] ?? 0),
+        ]);
+    }
+
     public function editProses($faktur)
     {
         $modelPermintaanBarangKirim = new ModelPermintaanBarangKirim();

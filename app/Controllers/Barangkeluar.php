@@ -1978,6 +1978,8 @@ class Barangkeluar extends BaseController
                     'kode_produk' => $row['kode_produk'] ?: '-',
                     'qty' => (float) $row['qty'],
                     'no_btb' => $row['no_btb'] ?: '',
+                    'btb_status' => ($row['btb_status'] ?? '') ?: 'belum_keluar',
+                    'btb_catatan' => $row['btb_catatan'] ?? '',
                     'btb_original_name' => $row['btb_original_name'] ?: '',
                     'btb_file_url' => !empty($row['btb_file']) ? site_url('barangkeluar/file-btb/' . \App\Libraries\PublicId::encode($row['id'], 'btb-id')) : '',
                 ];
@@ -2037,6 +2039,11 @@ class Barangkeluar extends BaseController
             return $this->response->setJSON(['error' => 'Token Surat Jalan tidak valid.']);
         }
         $noBtb = trim((string) $this->request->getPost('no_btb'));
+        $btbStatus = trim((string) $this->request->getPost('btb_status'));
+        if ($btbStatus === '') {
+            $btbStatus = 'belum_keluar';
+        }
+        $btbCatatan = trim((string) $this->request->getPost('btb_catatan'));
         $ids = $this->idPengirimanTerpilih($hash);
 
         if (!$ids) {
@@ -2049,6 +2056,14 @@ class Barangkeluar extends BaseController
             'no_btb' => [
                 'label' => 'No BTB',
                 'rules' => 'permit_empty|max_length[100]',
+            ],
+            'btb_status' => [
+                'label' => 'Status BTB',
+                'rules' => 'required|in_list[belum_keluar,completed,bermasalah]',
+            ],
+            'btb_catatan' => [
+                'label' => 'Keterangan BTB',
+                'rules' => 'permit_empty|max_length[500]',
             ],
         ];
 
@@ -2097,7 +2112,11 @@ class Barangkeluar extends BaseController
             ->get()
             ->getResultArray();
 
-        $updateData = ['no_btb' => $noBtb];
+        $updateData = [
+            'no_btb' => $noBtb,
+            'btb_status' => $btbStatus,
+            'btb_catatan' => $btbCatatan !== '' ? $btbCatatan : null,
+        ];
 
         if ($uploadedFileName !== null) {
             $updateData['btb_file'] = $uploadedFileName;
@@ -2253,7 +2272,7 @@ class Barangkeluar extends BaseController
 
         return \Config\Database::connect()
             ->table('rencana_pengiriman')
-            ->select('id, no_do, no_po, tanggal_po, kode_produk, qty, no_btb, btb_file, btb_original_name')
+            ->select('id, no_do, no_po, tanggal_po, kode_produk, qty, no_btb, btb_file, btb_original_name, btb_status, btb_catatan')
             ->where('no_do', $noDo)
             ->where('status', 1)
             ->orderBy('no_po', 'ASC')
@@ -2311,6 +2330,28 @@ class Barangkeluar extends BaseController
                     'constraint' => 255,
                     'null' => true,
                     'after' => 'btb_file',
+                ],
+            ]);
+        }
+
+        if (!$db->fieldExists('btb_status', 'rencana_pengiriman')) {
+            $forge->addColumn('rencana_pengiriman', [
+                'btb_status' => [
+                    'type' => 'VARCHAR',
+                    'constraint' => 30,
+                    'default' => 'belum_keluar',
+                    'null' => false,
+                    'after' => 'btb_original_name',
+                ],
+            ]);
+        }
+
+        if (!$db->fieldExists('btb_catatan', 'rencana_pengiriman')) {
+            $forge->addColumn('rencana_pengiriman', [
+                'btb_catatan' => [
+                    'type' => 'TEXT',
+                    'null' => true,
+                    'after' => 'btb_status',
                 ],
             ]);
         }

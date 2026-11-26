@@ -9,6 +9,23 @@ use App\Models\Modeldetailpo;
 
 class Dashboard extends BaseController
 {
+    public function fscmSummaryJson()
+    {
+        if (!\App\Libraries\AccessControl::can('dashboard.view')) {
+            return $this->response->setStatusCode(403)->setJSON(['error' => 'Akses ditolak.']);
+        }
+
+        $db = \Config\Database::connect();
+        $period = $this->resolveDashboardPeriod();
+        $fscmDuePeriod = $this->resolveFscmDuePeriod();
+        $summary = DashboardFscmSummary::build($db, $period, $fscmDuePeriod);
+
+        return $this->response->setJSON([
+            'fscm_due_period' => $fscmDuePeriod,
+            'fscm_summary' => $summary,
+        ]);
+    }
+
     public function data()
     {
         if (!\App\Libraries\AccessControl::can('dashboard.view')) {
@@ -346,13 +363,13 @@ class Dashboard extends BaseController
             $start = \DateTimeImmutable::createFromFormat('!Y-m-d', $monthInput . '-01');
         }
 
-        $end = $start->modify('+2 months')->modify('last day of this month');
+        $end = $start->modify('last day of this month');
 
         return [
             'month' => $monthInput,
             'start_date' => $start->format('Y-m-d'),
             'end_date' => $end->format('Y-m-d'),
-            'label' => $start->format('M Y') . ' - ' . $end->format('M Y'),
+            'label' => $start->format('M Y'),
         ];
     }
 

@@ -1680,7 +1680,37 @@
      </script>
      <script src="https://js.pusher.com/8.2.0/pusher.min.js"></script>
 
- </head>
+     <style>
+        .dataTable,
+        table.table {
+            width: 100% !important;
+        }
+        .dataTable thead th,
+        table.table thead th {
+            font-size: 0.84rem;
+            padding: 0.5rem 0.45rem;
+            white-space: nowrap;
+        }
+        .dataTable tbody td,
+        table.table tbody td {
+            font-size: 0.84rem;
+            padding: 0.45rem;
+        }
+        .dataTable td:last-child,
+        table.table td:last-child {
+            max-width: 90px;
+            white-space: normal;
+            width: 80px;
+        }
+        .dataTable td:last-child .btn,
+        table.table td:last-child .btn {
+            margin: 2px;
+        }
+        .table-responsive {
+            overflow-x: auto;
+        }
+    </style>
+</head>
 
  <body class="hold-transition layout-fixed layout-navbar-fixed layout-footer-fixed sidebar-mini<?= $manualPreviewMode ? ' manual-preview-mode' : '' ?>">
      <script>

@@ -252,6 +252,11 @@ Pengiriman
         width: 100%;
     }
 }
+    #dataPengirimanGabungan thead th,
+    #dataPermintaanPengiriman thead th,
+    #databarangkeluar thead th {
+        white-space: nowrap;
+    }
 </style>
 
 <ul class="nav nav-tabs pengiriman-tabs" id="tabPengirimanUtama" role="tablist">
@@ -975,6 +980,8 @@ function editDokumenPengiriman(noDoHash) {
 
                             <div id="btbViewArea">
                                 <div class="mb-2"><strong>No BTB:</strong> <span id="btbViewNoBtb">-</span></div>
+                                <div class="mb-2"><strong>Status BTB:</strong> <span id="btbViewStatus">-</span></div>
+                                <div class="mb-2" id="btbViewCatatanWrap" style="display:none;"><strong>Keterangan:</strong> <span id="btbViewCatatan">-</span></div>
                                 <div class="mb-3"><strong>File:</strong> <span id="btbViewFile">-</span></div>
                                 <div class="d-flex" style="gap:8px;">
                                     <button type="button" class="btn btn-primary btn-sm" id="btnEditBtb"><i class="fa fa-edit"></i> Edit</button>
@@ -986,6 +993,18 @@ function editDokumenPengiriman(noDoHash) {
                                 <div class="form-group mb-2">
                                     <label for="noBtbPengiriman" class="mb-1">No BTB</label>
                                     <input type="text" id="noBtbPengiriman" class="form-control" maxlength="100" placeholder="Isi No BTB">
+                                </div>
+                                <div class="form-group mb-2">
+                                    <label for="btbStatusPengiriman" class="mb-1">Status BTB</label>
+                                    <select id="btbStatusPengiriman" class="form-control">
+                                        <option value="belum_keluar">Belum Keluar</option>
+                                        <option value="completed">Completed</option>
+                                        <option value="bermasalah">Bermasalah</option>
+                                    </select>
+                                </div>
+                                <div class="form-group mb-2">
+                                    <label for="btbCatatanPengiriman" class="mb-1">Keterangan</label>
+                                    <textarea id="btbCatatanPengiriman" class="form-control" rows="2" maxlength="500" placeholder="Opsional, isi keterangan jika BTB bermasalah atau ada catatan"></textarea>
                                 </div>
                                 <div class="form-group mb-2">
                                     <label for="fileBtbPengiriman" class="mb-1">Upload File BTB</label>
@@ -1012,9 +1031,21 @@ function editDokumenPengiriman(noDoHash) {
                         $('#btbEditArea').hide();
                         $('#btbViewArea').show();
 
+                        const badgeStatusBtb = function(status) {
+                            if (status === 'completed') {
+                                return '<span class="badge badge-success">Completed</span>';
+                            }
+                            if (status === 'bermasalah') {
+                                return '<span class="badge badge-danger">Bermasalah</span>';
+                            }
+                            return '<span class="badge badge-warning">Belum Keluar</span>';
+                        };
+
                         const ids = idTerpilih();
                         if (ids.length === 0) {
                             $('#btbViewNoBtb').text('-');
+                            $('#btbViewStatus').html('-');
+                            $('#btbViewCatatanWrap').hide();
                             $('#btbViewFile').html(
                                 '<span class="text-muted">Pilih minimal 1 item.</span>');
                             $('#btnEditBtb').prop('disabled', true);
@@ -1024,13 +1055,17 @@ function editDokumenPengiriman(noDoHash) {
                         $('#btnEditBtb').prop('disabled', false);
 
                         const dipilih = daftarItem.filter(item => ids.includes(item.id));
-                        const semuaSama = dipilih.every(item => item.no_btb === dipilih[0]
-                            .no_btb && item.btb_file_url === dipilih[0].btb_file_url);
+                        const semuaSama = dipilih.every(item => item.no_btb === dipilih[0].no_btb
+                            && item.btb_file_url === dipilih[0].btb_file_url
+                            && (item.btb_status || 'belum_keluar') === (dipilih[0].btb_status || 'belum_keluar')
+                            && (item.btb_catatan || '') === (dipilih[0].btb_catatan || ''));
 
                         if (!semuaSama) {
                             $('#btbViewNoBtb').text('-');
+                            $('#btbViewStatus').html('<span class="text-muted">Berbeda-beda</span>');
+                            $('#btbViewCatatanWrap').hide();
                             $('#btbViewFile').html(
-                                '<span class="text-muted">Item-item terpilih punya No BTB / file berbeda-beda. Isi baru untuk menerapkan ke semua item terpilih.</span>'
+                                '<span class="text-muted">Item-item terpilih punya No BTB / status / file berbeda-beda. Isi baru untuk menerapkan ke semua item terpilih.</span>'
                                 );
                             $('#btnHapusBtb').prop('disabled', false);
                             return;
@@ -1038,6 +1073,13 @@ function editDokumenPengiriman(noDoHash) {
 
                         const item = dipilih[0];
                         $('#btbViewNoBtb').text(item.no_btb || '-');
+                        $('#btbViewStatus').html(badgeStatusBtb(item.btb_status || 'belum_keluar'));
+                        if (item.btb_catatan) {
+                            $('#btbViewCatatan').text(item.btb_catatan);
+                            $('#btbViewCatatanWrap').show();
+                        } else {
+                            $('#btbViewCatatanWrap').hide();
+                        }
                         $('#btbViewFile').html(item.btb_file_url ?
                             `<a href="${escapeHtmlPengiriman(item.btb_file_url)}" target="_blank">${escapeHtmlPengiriman(item.btb_original_name || 'Lihat file BTB')}</a>` :
                             '<span class="text-muted">Belum ada file BTB.</span>');
@@ -1069,6 +1111,12 @@ function editDokumenPengiriman(noDoHash) {
                             item.no_btb === dipilih[0].no_btb);
                         $('#noBtbPengiriman').val(semuaSama ? (dipilih[0].no_btb ||
                             '') : '');
+                        const statusSama = dipilih.length > 0 && dipilih.every(item =>
+                            (item.btb_status || 'belum_keluar') === (dipilih[0].btb_status || 'belum_keluar'));
+                        $('#btbStatusPengiriman').val(statusSama ? (dipilih[0].btb_status || 'belum_keluar') : 'belum_keluar');
+                        const catatanSama = dipilih.length > 0 && dipilih.every(item =>
+                            (item.btb_catatan || '') === (dipilih[0].btb_catatan || ''));
+                        $('#btbCatatanPengiriman').val(catatanSama ? (dipilih[0].btb_catatan || '') : '');
                         document.getElementById('fileBtbPengiriman').value = '';
                         $('#btbViewArea').hide();
                         $('#btbEditArea').show();
@@ -1095,6 +1143,10 @@ function editDokumenPengiriman(noDoHash) {
                         ids.forEach(id => formData.append('ids[]', id));
                         formData.append('no_btb', document.getElementById(
                             'noBtbPengiriman').value.trim());
+                        formData.append('btb_status', document.getElementById(
+                            'btbStatusPengiriman').value);
+                        formData.append('btb_catatan', document.getElementById(
+                            'btbCatatanPengiriman').value.trim());
 
                         if (fileInput.files.length > 0) {
                             formData.append('btb_file', fileInput.files[0]);

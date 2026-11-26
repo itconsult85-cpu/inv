@@ -273,11 +273,29 @@ Antar Gudang
             </div>
 
             <div class="ag-filter-section">
+                <div class="ag-filter-label">Filter Tanggal</div>
+                <div class="ag-filter-field-row" style="display:flex; gap:.5rem;">
+                    <input type="date" id="tglawal" class="form-control form-control-sm" aria-label="Tanggal awal">
+                    <input type="date" id="tglakhir" class="form-control form-control-sm" aria-label="Tanggal akhir">
+                </div>
+            </div>
+
+            <div class="ag-filter-section">
                 <div class="ag-filter-action-row">
                     <button type="button" class="ag-filter-reset" id="kirimFilterReset">Reset</button>
                 </div>
             </div>
         </section>
+    </div>
+</div>
+<div class="alert alert-light border d-flex justify-content-between align-items-center mb-3" id="kirimTotalBiayaWrap">
+    <div>
+        <strong>Total Biaya Pengiriman</strong>
+        <span class="text-muted ml-2" id="kirimTotalBiayaPeriode">(Semua tanggal)</span>
+    </div>
+    <div class="text-right">
+        <span class="badge badge-info mr-2" id="kirimTotalCount">0 pengiriman</span>
+        <strong class="text-primary" id="kirimTotalBiayaNominal">Rp 0</strong>
     </div>
 </div>
 <table id="datareqkirim" class="table table-bordered table-striped table-hover dataTable dtr-inline collapsed" style="width: 100%;">
@@ -386,6 +404,29 @@ Antar Gudang
                     d.tglakhir = $('#tglakhir').val();
                     d[csrfToken] = csrfHash;
                 }
+            },
+            drawCallback: function() {
+                const tglawal = $('#tglawal').val();
+                const tglakhir = $('#tglakhir').val();
+                $.post('<?= site_url('permintaanBarangKirim/totalBiayaKirim') ?>', {
+                    tglawal: tglawal,
+                    tglakhir: tglakhir,
+                    [csrfToken]: csrfHash
+                }, function(res) {
+                    if (!res) return;
+                    const totalBiaya = Number(res.total_biaya || 0);
+                    const totalCount = Number(res.total_pengiriman || 0);
+                    $('#kirimTotalBiayaNominal').text('Rp ' + totalBiaya.toLocaleString('id-ID', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    }));
+                    $('#kirimTotalCount').text(totalCount.toLocaleString('id-ID') + ' pengiriman');
+                    if (tglawal && tglakhir) {
+                        $('#kirimTotalBiayaPeriode').text('(' + tglawal + ' s/d ' + tglakhir + ')');
+                    } else {
+                        $('#kirimTotalBiayaPeriode').text('(Semua tanggal)');
+                    }
+                }, 'json');
             },
             pageLength: 10,
             order: [
@@ -501,7 +542,13 @@ Antar Gudang
             table: table
         });
 
+        $('#tglawal, #tglakhir').on('change', function() {
+            table.ajax.reload();
+        });
+
         $('#kirimFilterReset').on('click', function() {
+            $('#tglawal').val('');
+            $('#tglakhir').val('');
             $('#kirimPageLength').val('50');
             $('#kirimSearchInput').val('');
             table.search('').page.len(50);

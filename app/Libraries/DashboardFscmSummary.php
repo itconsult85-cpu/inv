@@ -204,6 +204,189 @@ class DashboardFscmSummary
         $summary['due_dates'] = array_values($summary['due_dates']);
         usort($summary['due_dates'], static fn(array $a, array $b): int => strcmp($a['due_date'], $b['due_date']));
 
+        // ============================================================
+        // Tagihan Keluar (Invoice Out FSCM) - detail invoice & surat jalan
+        // ============================================================
+        $invoiceOutDetailRows = $db->query(
+            "SELECT io.id, io.invoice_no, io.invoice_date, io.customer_name, io.grand_total,
+                    COALESCE(io.paid_total, 0) AS paid_total,
+                    GROUP_CONCAT(DISTINCT iod.source_no ORDER BY iod.source_no SEPARATOR ', ') AS surat_jalan_list
+             FROM invoice_out io
+             LEFT JOIN invoice_out_detail iod ON iod.invoice_id = io.id
+             WHERE io.status = 'AKTIF'
+               AND (
+                    UPPER(COALESCE(io.customer_name, '')) LIKE '%FSCM%'
+                    OR EXISTS (
+                        SELECT 1 FROM invoice_out_detail iod2
+                        WHERE iod2.invoice_id = io.id
+                          AND UPPER(COALESCE(iod2.source_no, '')) LIKE '%FSCM%'
+                    )
+               )
+             GROUP BY io.id, io.invoice_no, io.invoice_date, io.customer_name, io.grand_total, io.paid_total
+             ORDER BY io.invoice_date DESC, io.id DESC"
+        )->getResultArray();
+
+        $keluarByMonth = [];
+        foreach ($invoiceOutDetailRows as $inv) {
+            $invDate = (string) ($inv['invoice_date'] ?? '');
+            $ts = strtotime($invDate);
+            if (!$ts) {
+                continue;
+            }
+            $dueDay = (int) date('j', $ts) <= 15 ? 15 : 25;
+            $nextMonth = (new \DateTimeImmutable($invDate))->modify('first day of next month');
+            $dueDate = $nextMonth->format('Y-m-') . str_pad((string) $dueDay, 2, '0', STR_PAD_LEFT);
+            if ($duePeriod !== null
+                && ($dueDate < ($duePeriod['start_date'] ?? '0000-00-00')
+                    || $dueDate > ($duePeriod['end_date'] ?? '9999-12-31'))) {
+                continue;
+            }
+            $monthKey = substr($dueDate, 0, 7);
+            $grandTotal = InvoiceRupiah::normalize($inv['grand_total']);
+            $remaining = InvoiceRupiah::remaining($inv['grand_total'], $inv['paid_total']);
+            $keluarByMonth[$monthKey] = ($keluarByMonth[$monthKey] ?? 0.0) + $grandTotal;
+
+            $summary['tagihan_keluar'][] = [
+                'invoice_no' => (string) ($inv['invoice_no'] ?? '-'),
+                'invoice_date' => $invDate,
+                'due_date' => $dueDate,
+                'due_month' => $monthKey,
+                'customer_name' => (string) ($inv['customer_name'] ?? '-'),
+                'surat_jalan' => (string) ($inv['surat_jalan_list'] ?? '-'),
+                'grand_total' => $grandTotal,
+                'remaining' => $remaining,
+            ];
+        }
+
+        // ============================================================
+        // Tagihan Masuk (Invoice In) - per bulan (yang sudah due date)
+        // ============================================================
+        $masukByMonth = [];
+        if ($db->tableExists('invoice_in')) {
+            $hasDueDateCol = $db->fieldExists('due_date', 'invoice_in');
+            $hasPaidTotalCol = $db->fieldExists('paid_total', 'invoice_in');
+            $dueSelect = $hasDueDateCol ? 'ii.due_date' : 'ii.invoice_date AS due_date';
+            $paidSelect = $hasPaidTotalCol ? 'COALESCE(ii.paid_total, 0) AS paid_total' : '0 AS paid_total';
+            $invoiceInRows = $db->query(
+                "SELECT ii.id, ii.invoice_no, ii.invoice_date, {$dueSelect},
+                        COALESCE(ii.supplier_name, '-') AS supplier_name,
+                        ii.grand_total, {$paidSelect}
+                 FROM invoice_in ii
+                 WHERE ii.status = 'AKTIF'
+                 ORDER BY ii.invoice_date DESC, ii.id DESC"
+            )->getResultArray();
+
+            $today = date('Y-m-d');
+            foreach ($invoiceInRows as $inv) {
+                $dueDate = (string) ($inv['due_date'] ?? $inv['invoice_date'] ?? '');
+                if ($dueDate === '') {
+                    continue;
+                }
+                if ($dueDate > $today) {
+                    continue; // hanya yang sudah due date
+                }
+                if ($duePeriod !== null
+                    && ($dueDate < ($duePeriod['start_date'] ?? '0000-00-00')
+                        || $dueDate > ($duePeriod['end_date'] ?? '9999-12-31'))) {
+                    continue;
+                }
+                $monthKey = substr($dueDate, 0, 7);
+                $grandTotal = InvoiceRupiah::normalize($inv['grand_total']);
+                $remaining = InvoiceRupiah::remaining($inv['grand_total'], $inv['paid_total']);
+                $masukByMonth[$monthKey] = ($masukByMonth[$monthKey] ?? 0.0) + $grandTotal;
+
+                $summary['tagihan_masuk'][] = [
+                    'invoice_no' => (string) ($inv['invoice_no'] ?? '-'),
+                    'invoice_date' => (string) ($inv['invoice_date'] ?? ''),
+                    'due_date' => $dueDate,
+                    'due_month' => $monthKey,
+                    'supplier_name' => (string) ($inv['supplier_name'] ?? '-'),
+                    'grand_total' => $grandTotal,
+                    'remaining' => $remaining,
+                ];
+            }
+        }
+
+        // ============================================================
+        // Grafik Bulanan (Sumbu X: Tanggal 15 & 25, 2 Line: Tagihan Keluar vs Tagihan Masuk)
+        // ============================================================
+        $keluar15 = 0.0;
+        $keluar25 = 0.0;
+        foreach (($summary['tagihan_keluar'] ?? []) as $tk) {
+            $day = (int) date('j', strtotime((string) ($tk['due_date'] ?? '')));
+            if ($day <= 15) {
+                $keluar15 += (float) ($tk['grand_total'] ?? 0);
+            } else {
+                $keluar25 += (float) ($tk['grand_total'] ?? 0);
+            }
+        }
+
+        $masuk15 = 0.0;
+        $masuk25 = 0.0;
+        foreach (($summary['tagihan_masuk'] ?? []) as $tm) {
+            $day = (int) date('j', strtotime((string) ($tm['due_date'] ?? '')));
+            if ($day <= 15) {
+                $masuk15 += (float) ($tm['grand_total'] ?? 0);
+            } else {
+                $masuk25 += (float) ($tm['grand_total'] ?? 0);
+            }
+        }
+
+        $monthLabel = $duePeriod !== null && !empty($duePeriod['month'])
+            ? date('M Y', strtotime($duePeriod['month'] . '-01'))
+            : date('M Y');
+
+        $summary['monthly_chart'] = [
+            [
+                'month' => $duePeriod['month'] ?? date('Y-m'),
+                'label' => '15 ' . $monthLabel,
+                'tagihan_keluar' => $keluar15,
+                'tagihan_masuk' => $masuk15,
+            ],
+            [
+                'month' => $duePeriod['month'] ?? date('Y-m'),
+                'label' => '25 ' . $monthLabel,
+                'tagihan_keluar' => $keluar25,
+                'tagihan_masuk' => $masuk25,
+            ],
+        ];
+
+        // ============================================================
+        // Tagihan Bermasalah (dari BTB Bermasalah di rencana_pengiriman)
+        // ============================================================
+        if ($db->tableExists('rencana_pengiriman') && $db->fieldExists('btb_status', 'rencana_pengiriman')) {
+            $bermasalahRows = $db->query(
+                "SELECT rp.no_do,
+                        MAX(rp.no_btb) AS no_btb,
+                        MAX(COALESCE(NULLIF(rp.btb_status, ''), 'belum_keluar')) AS btb_status,
+                        MAX(rp.btb_catatan) AS btb_catatan,
+                        COUNT(DISTINCT rp.id) AS item_count,
+                        SUM(rp.qty * COALESCE(b.harga, dp.unit_price, 0)) AS total_nilai
+                 FROM rencana_pengiriman rp
+                 LEFT JOIN barang b ON b.brgkode = rp.kode_produk
+                 LEFT JOIN (
+                     SELECT detnopo, detkodebrg,
+                            MAX(detharga / NULLIF(detqty, 0)) AS unit_price
+                     FROM detail_po
+                     GROUP BY detnopo, detkodebrg
+                 ) dp ON dp.detnopo = rp.no_po AND dp.detkodebrg = rp.kode_produk
+                 WHERE rp.status = 1
+                 GROUP BY rp.no_do
+                 ORDER BY FIELD(MAX(COALESCE(NULLIF(rp.btb_status, ''), 'belum_keluar')), 'bermasalah', 'belum_keluar', 'completed'), rp.no_do DESC"
+            )->getResultArray();
+
+            foreach ($bermasalahRows as $row) {
+                $summary['tagihan_bermasalah'][] = [
+                    'no_do' => (string) ($row['no_do'] ?? '-'),
+                    'no_btb' => (string) ($row['no_btb'] ?? '-'),
+                    'btb_status' => (string) ($row['btb_status'] ?? 'belum_keluar'),
+                    'catatan' => (string) ($row['btb_catatan'] ?? ''),
+                    'item_count' => (int) ($row['item_count'] ?? 0),
+                    'total_nilai' => (float) ($row['total_nilai'] ?? 0),
+                ];
+            }
+        }
+
         return $summary;
     }
 }
